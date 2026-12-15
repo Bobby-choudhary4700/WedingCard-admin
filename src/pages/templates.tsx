@@ -63,7 +63,29 @@ function Templates() {
               </span>
             </td>
             <td>{label.get(t.category) ?? t.category}</td>
-            <td className="text-right tabular-nums">{money(t.priceInPaise)}</td>
+            <td className="text-right tabular-nums">
+              {t.discountState === "active" ? (
+                <>
+                  {money(t.currentPriceInPaise)}
+                  <s className="ml-1.5 text-xs text-muted-foreground">
+                    <span className="sr-only">usual price </span>
+                    {money(t.priceInPaise)}
+                  </s>
+                  <span className="block text-xs text-primary">
+                    {t.discountPercent}% off
+                  </span>
+                </>
+              ) : (
+                <>
+                  {money(t.priceInPaise)}
+                  {t.discountState === "scheduled" && (
+                    <span className="block text-xs text-muted-foreground">
+                      {t.discountPercent}% off scheduled
+                    </span>
+                  )}
+                </>
+              )}
+            </td>
             <td className="text-right tabular-nums">{t.paidOrders}</td>
             <td>
               {t.isActive ? (

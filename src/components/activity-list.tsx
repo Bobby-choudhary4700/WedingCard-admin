@@ -171,10 +171,26 @@ function describe(a: AdminAction): ReactNode {
       const fields = Array.isArray(d.fields)
         ? d.fields.filter((f): f is string => typeof f === "string")
         : [];
+      const discount =
+        d.discount && typeof d.discount === "object"
+          ? (d.discount as Record<string, unknown>)
+          : null;
+      const percent = discount ? num(discount.percent) : null;
+      const startsAt = discount ? str(discount.startsAt) : null;
+      const endsAt = discount ? str(discount.endsAt) : null;
       return (
         <>
           Edited the design {t}
           {fields.length > 0 && <Note>Changed: {fields.join(", ")}</Note>}
+          {discount && (
+            <Note>
+              {percent === null
+                ? "Discount switched off"
+                : `Discount: ${percent}% off` +
+                  (startsAt ? ` from ${formatDateTime(startsAt)}` : "") +
+                  (endsAt ? ` until ${formatDateTime(endsAt)}` : "")}
+            </Note>
+          )}
         </>
       );
     }

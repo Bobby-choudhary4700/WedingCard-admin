@@ -64,7 +64,12 @@ function Order() {
             ),
           ],
           ["Design", order.template.name],
-          ["Amount", money(order.amountInPaise)],
+          [
+            "Amount",
+            order.listPriceInPaise === null
+              ? money(order.amountInPaise)
+              : `${money(order.amountInPaise)} (${order.discountPercent ?? "?"}% off ${money(order.listPriceInPaise)})`,
+          ],
           ["Started", formatDateTime(order.createdAt)],
           ["Paid", order.paidAt ? formatDateTime(order.paidAt) : null],
           [

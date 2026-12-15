@@ -13,8 +13,12 @@ export interface Paginated<T> {
 export interface AdminOrder {
   id: string;
   status: OrderStatus;
+  /** What was charged (after any offer). */
   amountInPaise: number;
   currency: string;
+  /** The usual price when an offer applied, else null. */
+  listPriceInPaise: number | null;
+  discountPercent: number | null;
   createdAt: string;
   paidAt: string | null;
   refundedAt: string | null;
@@ -137,7 +141,16 @@ export interface AdminTemplate {
   description: string;
   category: string;
   tags: string[];
+  /** The usual price. */
   priceInPaise: number;
+  /** 1–90, or null for no discount. */
+  discountPercent: number | null;
+  /** ISO times; null = from now / no end date. */
+  discountStartsAt: string | null;
+  discountEndsAt: string | null;
+  /** What a checkout started now charges. */
+  currentPriceInPaise: number;
+  discountState: "none" | "scheduled" | "active" | "ended";
   isActive: boolean;
   sortOrder: number;
   seoTitle: string | null;

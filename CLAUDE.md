@@ -52,6 +52,7 @@ Before presenting work: `pnpm typecheck && pnpm lint && pnpm build`, plus `pnpm 
 
 - Destructive actions need a confirmation dialog that states the consequences (see `user-actions.tsx`).
 - Every price shown goes through `money()` (`@/lib/format`); never round a price. Dates are shown in IST.
+- Discounts (Phase 12): the API decides what customers pay (`effectivePrice()` in the backend). `@/lib/discount` mirrors its rounding only for the form's "customers pay" preview; never send a computed sale price to the API. Discount dates are typed in India time (`toIstInput` / `fromIstInput`), and `saveTemplate` sends discount fields only when they changed (the API refuses an end date in the past).
 - Design previews are `srcdoc` iframes with `PAGE_SANDBOX` (`@/lib/page-sandbox`): never add `allow-same-origin`, and don't add a CSP to the app (previews inherit it, see `public/_headers`).
 - The catalog cache on the website is expired by the API after design changes (`CatalogCacheService`); the admin app doesn't need to do anything.
 - A new admin action on the API needs its activity-log label in `src/components/activity-list.tsx` (the API's `AdminActionType`).

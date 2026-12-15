@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useActionState } from "react";
+import { useActionState, useState, type MouseEvent } from "react";
 import { FormAlert } from "@/components/form-alert";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,12 +9,25 @@ import {
   FieldError,
   FieldGroup,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import type { AdminTemplate } from "@/lib/api/types";
-import { saveTemplate, type SaveTemplateState } from "@/lib/save-template";
+import {
+  discountedAmount,
+  MAX_DISCOUNT_PERCENT,
+  MIN_CHARGE_IN_PAISE,
+  toIstInput,
+} from "@/lib/discount";
+import { formatDateTime, money } from "@/lib/format";
+import {
+  rupeesToPaise,
+  saveTemplate,
+  type SaveTemplateState,
+} from "@/lib/save-template";
 
 const initial: SaveTemplateState = { status: "idle" };
 
@@ -27,18 +40,46 @@ export function TemplateForm({
   categories: { slug: string; label: string }[];
 }) {
   const queryClient = useQueryClient();
+  // What's typed in the price and discount fields, for the "customers pay"
+  // preview. null = the saved values (React resets the form after saving).
+  const [draft, setDraft] = useState<PriceDraft | null>(null);
   const [state, action, pending] = useActionState(
     async (prev: SaveTemplateState, formData: FormData) => {
-      const next = await saveTemplate(template.id, prev, formData);
+      const next = await saveTemplate(template, prev, formData);
       // Re-read the design (and the designs list) before the action ends:
       // React then resets the form to the saved values, not the old ones.
       if (next.status === "saved") {
         await queryClient.invalidateQueries({ queryKey: ["api"] });
       }
+      setDraft(null);
       return next;
     },
     initial,
   );
+  const shown = draft ?? {
+    price: (template.priceInPaise / 100).toString(),
+    percent: template.discountPercent?.toString() ?? "",
+  };
+
+  function readDraft(form: HTMLFormElement) {
+    const value = (name: string) =>
+      (form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? "";
+    setDraft({ price: value("price"), percent: value("discountPercent") });
+  }
+
+  function clearDiscount(e: MouseEvent<HTMLButtonElement>) {
+    const form = e.currentTarget.form;
+    if (!form) return;
+    for (const name of [
+      "discountPercent",
+      "discountStartsAt",
+      "discountEndsAt",
+    ]) {
+      const input = form.elements.namedItem(name) as HTMLInputElement | null;
+      if (input) input.value = "";
+    }
+    readDraft(form);
+  }
   const err = (name: string) => state.fieldErrors?.[name];
   const describe = (name: string, hint?: boolean) =>
     [hint && `${name}-hint`, err(name) && `${name}-error`]
@@ -46,7 +87,12 @@ export function TemplateForm({
       .join(" ") || undefined;
 
   return (
-    <form action={action} className="flex flex-col gap-6" noValidate>
+    <form
+      action={action}
+      className="flex flex-col gap-6"
+      noValidate
+      onInput={(e) => readDraft(e.currentTarget)}
+    >
       {state.status === "error" && state.message && (
         <FormAlert tone="error">{state.message}</FormAlert>
       )}
@@ -121,6 +167,85 @@ export function TemplateForm({
             <FieldErrorText name="category" message={err("category")} />
           </Field>
         </div>
+
+        <FieldSet className="rounded-xl border p-4">
+          <FieldLegend>Discount</FieldLegend>
+          <DiscountStatus template={template} />
+          <div className="grid gap-6 sm:grid-cols-3">
+            <Field data-invalid={!!err("discountPercent")}>
+              <FieldLabel htmlFor="discountPercent">Percent off</FieldLabel>
+              <Input
+                id="discountPercent"
+                name="discountPercent"
+                type="number"
+                min={1}
+                max={MAX_DISCOUNT_PERCENT}
+                step={1}
+                inputMode="numeric"
+                defaultValue={template.discountPercent ?? ""}
+                aria-invalid={!!err("discountPercent")}
+                aria-describedby={describe("discountPercent", true)}
+              />
+              <FieldDescription id="discountPercent-hint">
+                1 to {MAX_DISCOUNT_PERCENT}. Empty for no discount.
+              </FieldDescription>
+              <FieldErrorText
+                name="discountPercent"
+                message={err("discountPercent")}
+              />
+            </Field>
+            <Field data-invalid={!!err("discountStartsAt")}>
+              <FieldLabel htmlFor="discountStartsAt">
+                Starts (optional)
+              </FieldLabel>
+              <Input
+                id="discountStartsAt"
+                name="discountStartsAt"
+                type="datetime-local"
+                defaultValue={toIstInput(template.discountStartsAt)}
+                aria-invalid={!!err("discountStartsAt")}
+                aria-describedby={describe("discountStartsAt", true)}
+              />
+              <FieldDescription id="discountStartsAt-hint">
+                India time. Empty: starts when you save.
+              </FieldDescription>
+              <FieldErrorText
+                name="discountStartsAt"
+                message={err("discountStartsAt")}
+              />
+            </Field>
+            <Field data-invalid={!!err("discountEndsAt")}>
+              <FieldLabel htmlFor="discountEndsAt">Ends (optional)</FieldLabel>
+              <Input
+                id="discountEndsAt"
+                name="discountEndsAt"
+                type="datetime-local"
+                defaultValue={toIstInput(template.discountEndsAt)}
+                aria-invalid={!!err("discountEndsAt")}
+                aria-describedby={describe("discountEndsAt", true)}
+              />
+              <FieldDescription id="discountEndsAt-hint">
+                India time. Empty: runs until you remove it.
+              </FieldDescription>
+              <FieldErrorText
+                name="discountEndsAt"
+                message={err("discountEndsAt")}
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <DiscountPreview draft={shown} />
+            <Button type="button" variant="outline" onClick={clearDiscount}>
+              Clear discount
+            </Button>
+          </div>
+          <FieldDescription>
+            The website shows the usual price struck through next to the sale
+            price. Checkouts started while the offer is on pay the sale price;
+            orders already paid keep what they paid. To end an offer now, clear
+            it and save.
+          </FieldDescription>
+        </FieldSet>
 
         <div className="grid gap-6 sm:grid-cols-2">
           <Field data-invalid={!!err("tags")}>
@@ -224,6 +349,66 @@ export function TemplateForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+interface PriceDraft {
+  price: string;
+  percent: string;
+}
+
+/** Where the saved discount stands right now. */
+function DiscountStatus({ template: t }: { template: AdminTemplate }) {
+  if (t.discountState === "none" || t.discountPercent === null) return null;
+  const until = t.discountEndsAt
+    ? ` until ${formatDateTime(t.discountEndsAt)}`
+    : ", with no end date";
+  let text: string;
+  if (t.discountState === "active") {
+    text = `On now: ${t.discountPercent}% off, customers pay ${money(t.currentPriceInPaise)} instead of ${money(t.priceInPaise)}${until}.`;
+  } else if (t.discountState === "scheduled") {
+    text = `Scheduled: ${t.discountPercent}% off from ${t.discountStartsAt ? formatDateTime(t.discountStartsAt) : "now"}${until}. Until then customers pay ${money(t.priceInPaise)}.`;
+  } else {
+    text = `Ended${t.discountEndsAt ? ` ${formatDateTime(t.discountEndsAt)}` : ""}. Customers pay the usual price, ${money(t.priceInPaise)}. Remove the discount or set new dates.`;
+  }
+  return (
+    <p className="text-sm font-medium" data-testid="discount-status">
+      {text}
+    </p>
+  );
+}
+
+/** What customers would pay with the typed price and discount. */
+function DiscountPreview({ draft }: { draft: PriceDraft }) {
+  const priceOk = /^\d{1,6}(\.\d{1,2})?$/.test(draft.price.trim());
+  const percent = Number(draft.percent);
+  const percentOk =
+    /^\d{1,2}$/.test(draft.percent.trim()) &&
+    percent >= 1 &&
+    percent <= MAX_DISCOUNT_PERCENT;
+  if (!priceOk || !percentOk) {
+    return (
+      <p className="text-sm text-muted-foreground" aria-live="polite">
+        {draft.percent.trim() === ""
+          ? "No discount: customers pay the usual price."
+          : `Enter a whole number from 1 to ${MAX_DISCOUNT_PERCENT}.`}
+      </p>
+    );
+  }
+  const price = rupeesToPaise(draft.price.trim());
+  const sale = discountedAmount(price, percent);
+  return (
+    <p className="text-sm" aria-live="polite">
+      {sale < MIN_CHARGE_IN_PAISE ? (
+        "The price after the discount must be at least ₹1."
+      ) : (
+        <>
+          While it&apos;s on, customers pay{" "}
+          <strong className="font-semibold">{money(sale)}</strong> instead of{" "}
+          {money(price)} (save {money(price - sale)}).
+        </>
+      )}
+    </p>
   );
 }
 
